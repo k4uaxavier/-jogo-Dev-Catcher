@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Dev Catcher - APIs & Testes</title>
+<style>
+*{ margin:0; padding:0; box-sizing:border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; -webkit-tap-highlight-color: transparent; }
+body{ 
+    width:100%; height:100vh; overflow:hidden; 
+    display:flex; justify-content:center; align-items:center; 
+    background: #0f0e17; color:#fffffe; touch-action: none;
+}
+.game-container{
+    position:relative; width: 95vw; max-width: 500px;
+    padding:15px; border-radius:15px;
+    background: #2e2f3e; border: 2px solid #a7a9be;
+    text-align: center;
+    box-shadow: 0 0 20px rgba(136, 56, 221, 0.2);
+}
+.header{ display:flex; justify-content:space-between; margin-bottom:10px; }
+.card{ background: #1a1a24; padding:8px; border-radius:8px; flex: 1; margin: 0 5px; border: 1px solid #7f5af0; }
+.card span { color: #2cb67d; font-weight: bold; }
+canvas{ 
+    background: #000; border: 3px solid #7f5af0; border-radius:10px; 
+    width: 100%; max-width: 400px; height: auto; display: block; margin: 0 auto;
+}
+
+/* Modais e Overlays */
+.modal{
+    position:fixed; inset:0; background: rgba(15, 14, 23, 0.95);
+    display:none; justify-content:center; align-items:center; z-index:1000;
+}
+.modal.active{ display:flex; }
+.modal-content{ background: #2e2f3e; padding:20px; border-radius:15px; width: 90%; max-width: 400px; border: 2px solid #7f5af0; }
+.options{ display:grid; gap:10px; margin-top:20px; }
+.option-btn{ 
+    padding:15px; border:none; border-radius:8px; color:white; 
+    font-weight:bold; background: #7f5af0; cursor: pointer; transition: 0.2s;
+}
+.option-btn:hover { background: #6b46c1; }
+
+/* Novo Modal de Resultado da Pergunta */
+#resultModal {
+    z-index: 1500;
+    flex-direction: column;
+    text-align: center;
+}
+.result-box {
+    background: #1a1a24; padding: 30px; border-radius: 15px; width: 90%; max-width: 400px;
+}
+#resultTitle { font-size: 2rem; margin-bottom: 10px; font-weight: 900; }
+#resultDesc { font-size: 1.1rem; margin-bottom: 20px; color: #a7a9be; }
+
+.overlay{
+    position:fixed; inset:0; background: rgba(15, 14, 23, 0.95);
+    display:none; flex-direction:column; justify-content:center; align-items:center; z-index:2000;
+}
+.overlay.active{ display:flex; }
+#countdown{
+    position:fixed; inset:0; display:flex; justify-content:center; align-items:center;
+    font-size:6rem; font-weight: 900; color:#2cb67d; z-index:5000; pointer-events:none; opacity: 0; transition: opacity 0.3s;
+}
+
+.btn-continue {
+    padding: 15px 30px; border: none; border-radius: 8px; background: #7f5af0; color: white; font-weight: bold; cursor: pointer; font-size: 1.1rem; width: 100%;
+}
+
+.senha-destaque {
+    display: block;
+    margin-top: 15px;
+    padding: 15px;
+    background: #facc15;
+    color: #000;
+    font-weight: 900;
+    font-size: 2rem;
+    border-radius: 10px;
+    letter-spacing: 2px;
+}
+</style>
+</head>
+<body>
+
+<div id="countdown"></div>
+
+<div class="game-container">
+    <div class="header">
+        <div class="card">Pts: <span id="scoreText">0</span></div>
+        <div class="card">Meta: <span>300</span></div>
+    </div>
+    <canvas id="game" width="400" height="500"></canvas>
+    <p style="font-size: 0.75rem; margin-top: 10px; color: #a7a9be;">Deslize o dedo ou use ← → para mover o Servidor</p>
+</div>
+
+<div class="modal" id="questionModal">
+    <div class="modal-content">
+        <h2 id="questionText" style="font-size: 1.2rem; color: #fffffe;">?</h2>
+        <div class="options" id="optionsContainer"></div>
+    </div>
+</div>
+
+<div class="modal" id="resultModal">
+    <div class="result-box" id="resultBox">
+        <h1 id="resultTitle">RESULTADO</h1>
+        <p id="resultDesc">Detalhes aqui</p>
+        <button class="btn-continue" onclick="closeResultAndContinue()">Continuar Jogo</button>
+    </div>
+</div>
+
+<div class="overlay" id="overlay">
+    <h1 id="statusTitle" style="color: #2cb67d; font-size: 3rem; margin-bottom: 10px; text-align: center;">FIM DE JOGO</h1>
+    <p id="finalScore" style="font-size: 1.2rem; color: #a7a9be;">Os seus pontos: 0</p>
+    
+    <div id="codeContainer" style="display: none; text-align: center; margin-top: 20px;">
+        <p style="font-size: 1.2rem; color: #fffffe;">O seu código de acesso é:</p>
+        <span class="senha-destaque">ENERGIA99</span>
+    </div>
+
+    <button id="btnRetry" onclick="location.reload()" style="padding:15px 30px; margin-top:30px; border:none; border-radius:8px; background:#7f5af0; color:white; font-weight:bold; cursor: pointer;">TENTAR NOVAMENTE</button>
+</div>
+
+<script>
+let gameInstance = null; 
+
+class DevCatcher {
+    constructor(){
+        this.canvas = document.getElementById("game");
+        this.ctx = this.canvas.getContext("2d");
+        
+        this.canvas.width = 400;
+        this.canvas.height = 500;
+
+        this.score = 0;
+        this.gameRunning = false;
+        this.frames = 0;
+        this.baseSpeed = 3;
+        
+        this.player = { w: 60, h: 15, x: 170, y: 460, dx: 0 };
+        this.items = []; 
+        
+        this.questions = [
+            { q: "Qual método HTTP é ideal para criar um novo recurso na API?", o: ["GET", "POST", "DELETE"], c: "POST" },
+            { q: "O que o Cypress é mais utilizado para testar no Front-end?", o: ["Testes E2E (Ponta a ponta)", "Testes de Base de Dados", "Testes de Compilação"], c: "Testes E2E (Ponta a ponta)" },
+            { q: "No Jest, qual bloco é usado para agrupar testes relacionados?", o: ["test()", "it()", "describe()"], c: "describe()" },
+            { q: "Qual Status Code indica que um pedido foi bem-sucedido?", o: ["200 OK", "404 Not Found", "500 Internal Error"], c: "200 OK" },
+            { q: "O que é um 'Mock' em testes de software?", o: ["Um erro crítico", "Simulação de dependência/comportamento", "Um método HTTP"], c: "Simulação de dependência/comportamento" },
+            { q: "Para atualizar apenas uma parte de um recurso na API, usamos:", o: ["PUT", "PATCH", "OPTIONS"], c: "PATCH" },
+            { q: "Qual formato de dados é o mais comum ao consumir APIs REST?", o: ["XML", "JSON", "CSV"], c: "JSON" },
+            { q: "O que significa TDD?", o: ["Test Driven Development", "Testing Data Design", "Time Delay Domain"], c: "Test Driven Development" },
+            { q: "Erro 401 Unauthorized significa que:", o: ["A página não existe", "O servidor caiu", "O cliente não está autenticado"], c: "O cliente não está autenticado" },
+            { q: "Qual ferramenta é comum para testar chamadas de API manualmente?", o: ["Figma", "Postman / Insomnia", "Webpack"], c: "Postman / Insomnia" }
+        ];
+
+        this.init();
+    }
+
+    init(){
+        window.addEventListener("keydown", e => {
+            if(e.key === "ArrowLeft") this.player.dx = -6;
+            if(e.key === "ArrowRight") this.player.dx = 6;
+        });
+        window.addEventListener("keyup", e => {
+            if(e.key === "ArrowLeft" || e.key === "ArrowRight") this.player.dx = 0;
+        });
+
+        const movePlayer = (clientX) => {
+            const rect = this.canvas.getBoundingClientRect();
+            const scaleX = this.canvas.width / rect.width; 
+            const x = (clientX - rect.left) * scaleX;
+            this.player.x = x - this.player.w / 2;
+        };
+
+        this.canvas.addEventListener("touchmove", e => {
+            e.preventDefault();
+            movePlayer(e.touches[0].clientX);
+        }, {passive: false});
+
+        let isDragging = false;
+        this.canvas.addEventListener("mousedown", () => isDragging = true);
+        this.canvas.addEventListener("mouseup", () => isDragging = false);
+        this.canvas.addEventListener("mousemove", e => {
+            if(isDragging) movePlayer(e.clientX);
+        });
+
+        this.draw(); 
+        this.startCountdown(() => {
+            this.gameRunning = true;
+            this.gameLoop();
+        });
+    }
+
+    startCountdown(cb){
+        const el = document.getElementById("countdown");
+        let count = 3; el.style.opacity = "1";
+        const itv = setInterval(() => {
+            el.innerText = count > 0 ? count : "GO!";
+            if(count < 0) { clearInterval(itv); el.style.opacity = "0"; cb(); }
+            count--;
+        }, 800);
+    }
+
+    spawnItem() {
+        const size = 20;
+        const x = Math.random() * (this.canvas.width - size);
+        const rand = Math.random();
+        let type;
+        if(rand < 0.10) type = 'question';       
+        else if(rand < 0.35) type = 'bug';       
+        else type = 'point';                     
+
+        this.items.push({ x, y: -size, size, type, speed: this.baseSpeed + (Math.random() * 2) });
+    }
+
+    gameLoop(){
+        if(!this.gameRunning) return;
+        this.update();
+        this.draw();
+        requestAnimationFrame(() => this.gameLoop());
+    }
+
+    gameOver(isVictory = false){
+        this.gameRunning = false;
+        document.getElementById("statusTitle").innerText = isVictory ? "🏆 DEPLOY COM SUCESSO!" : "💥 O SISTEMA CAIU!";
+        document.getElementById("statusTitle").style.color = isVictory ? "#2cb67d" : "#ef4565";
+        document.getElementById("finalScore").innerText = `A sua pontuação final: ${this.score}`;
+        
+        // Exibe o código se o jogador ganhou
+        if(isVictory) {
+            document.getElementById("codeContainer").style.display = "block";
+            document.getElementById("btnRetry").innerText = "JOGAR NOVAMENTE";
+        } else {
+            document.getElementById("codeContainer").style.display = "none";
+            document.getElementById("btnRetry").innerText = "TENTAR NOVAMENTE";
+        }
+
+        document.getElementById("overlay").classList.add("active");
+    }
+
+    update(){
+        this.frames++;
+        let spawnRate = 60 - Math.floor(this.score / 50) * 5;
+        if (spawnRate < 20) spawnRate = 20; 
+
+        if(this.frames % spawnRate === 0) this.spawnItem();
+
+        this.player.x += this.player.dx;
+        if(this.player.x < 0) this.player.x = 0;
+        if(this.player.x + this.player.w > this.canvas.width) this.player.x = this.canvas.width - this.player.w;
+
+        for (let i = this.items.length - 1; i >= 0; i--) {
+            let item = this.items[i];
+            item.y += item.speed;
+
+            if (item.y + item.size > this.player.y && item.x < this.player.x + this.player.w &&
+                item.x + item.size > this.player.x && item.y < this.player.y + this.player.h) {
+                
+                if(item.type === 'point') {
+                    this.score += 10;
+                    document.getElementById("scoreText").innerText = this.score;
+                    if(this.score >= 300) { this.gameOver(true); return; }
+                } else if(item.type === 'bug') {
+                    this.gameOver(false); return;
+                } else if(item.type === 'question') {
+                    this.openQuestion();
+                }
+                this.items.splice(i, 1);
+            } 
+            else if (item.y > this.canvas.height) {
+                this.items.splice(i, 1);
+            }
+        }
+    }
+
+    draw(){
+        this.ctx.fillStyle = "#16161e";
+        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+        this.ctx.strokeStyle = "#292e42";
+        this.ctx.lineWidth = 1;
+        for(let i=0; i<this.canvas.height; i+=40) {
+            this.ctx.beginPath(); this.ctx.moveTo(0,i); this.ctx.lineTo(this.canvas.width,i); this.ctx.stroke();
+        }
+
+        this.ctx.fillStyle = "#7f5af0";
+        this.ctx.fillRect(this.player.x, this.player.y, this.player.w, this.player.h);
+        this.ctx.fillStyle = "#2cb67d";
+        this.ctx.fillRect(this.player.x + 5, this.player.y + 5, 10, 5);
+        this.ctx.fillRect(this.player.x + 20, this.player.y + 5, 10, 5);
+
+        this.items.forEach(item => {
+            if(item.type === 'point') {
+                this.ctx.fillStyle = "#2cb67d"; 
+                this.ctx.beginPath();
+                this.ctx.arc(item.x + item.size/2, item.y + item.size/2, item.size/2, 0, Math.PI * 2);
+                this.ctx.fill();
+            } else if (item.type === 'bug') {
+                this.ctx.fillStyle = "#ef4565"; 
+                this.ctx.fillRect(item.x, item.y, item.size, item.size);
+            } else if (item.type === 'question') {
+                this.ctx.fillStyle = "#facc15"; 
+                this.ctx.fillRect(item.x, item.y, item.size, item.size);
+                this.ctx.fillStyle = "black";
+                this.ctx.font = "bold 14px Arial";
+                this.ctx.fillText("?", item.x + 5, item.y + 15);
+            }
+        });
+    }
+
+    openQuestion(){
+        this.gameRunning = false;
+        const modal = document.getElementById("questionModal");
+        const q = this.questions[Math.floor(Math.random()*this.questions.length)];
+        
+        document.getElementById("questionText").innerText = q.q;
+        
+        const container = document.getElementById("optionsContainer");
+        container.innerHTML = "";
+        modal.classList.add("active");
+
+        const shuffledOptions = [...q.o].sort(() => Math.random() - 0.5);
+
+        shuffledOptions.forEach(opt => {
+            const btn = document.createElement("button");
+            btn.className = "option-btn";
+            btn.innerText = opt;
+            
+            btn.onclick = () => {
+                modal.classList.remove("active");
+                this.showResult(opt === q.c, q.c);
+            };
+            container.appendChild(btn);
+        });
+    }
+
+    showResult(isCorrect, correctAnswer) {
+        const resultModal = document.getElementById("resultModal");
+        const resultTitle = document.getElementById("resultTitle");
+        const resultDesc = document.getElementById("resultDesc");
+        const resultBox = document.getElementById("resultBox");
+
+        resultModal.classList.add("active");
+
+        if(isCorrect) {
+            this.score += 30;
+            resultTitle.innerText = "✅ ACERTOU!";
+            resultTitle.style.color = "#2cb67d";
+            resultBox.style.border = "4px solid #2cb67d";
+            resultDesc.innerText = "Ganhou +30 pontos!";
+            
+            // Verifica se a pontuação atingiu a meta com a pergunta
+            if(this.score >= 300) {
+                setTimeout(() => {
+                    resultModal.classList.remove("active");
+                    this.gameOver(true);
+                }, 1500); // Fecha o modal e dá a vitória
+                return;
+            }
+
+        } else {
+            this.score = Math.max(0, this.score - 10);
+            resultTitle.innerText = "❌ ERROU!";
+            resultTitle.style.color = "#ef4565";
+            resultBox.style.border = "4px solid #ef4565";
+            resultDesc.innerHTML = `Perdeu -10 pontos.<br><br>A resposta correta era:<br><strong style="color:white;">${correctAnswer}</strong>`;
+        }
+
+        document.getElementById("scoreText").innerText = this.score;
+    }
+}
+
+function closeResultAndContinue() {
+    document.getElementById("resultModal").classList.remove("active");
+    gameInstance.startCountdown(() => { 
+        gameInstance.gameRunning = true; 
+        gameInstance.gameLoop(); 
+    });
+}
+
+window.onload = () => { 
+    gameInstance = new DevCatcher(); 
+};
+</script>
+</body>
+</html>
